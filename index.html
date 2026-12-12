@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دورك عند الحلاق</title>
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8f1ef;--card:#fff;--ink:#122b2a;--teal:#0f5c57;--red:#c22f3b;--line:#b9d2cd}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0e1f1e;--card:#17302e;--ink:#e8f4f1;--teal:#5cc2b6;--red:#f0737c;--line:#2e4f4b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 Cairo,Tahoma,sans-serif}
+.pole{height:14px;background:repeating-linear-gradient(45deg,#c22f3b 0 16px,#fff 16px 32px,#1d4e89 32px 48px,#fff 48px 64px)}
+main{max-width:30rem;margin:auto;padding:1rem}
+h1,.num{font-family:Lalezar,Cairo,sans-serif;font-weight:400;text-align:center}
+h1{font-size:2.4rem;margin:.3rem 0}
+input{width:100%;font:inherit;padding:.8rem;margin-top:.5rem;border:2px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+button{font:700 1rem Cairo,Tahoma,sans-serif;border:0;border-radius:8px;padding:.7rem 1rem;background:var(--teal);color:var(--bg);cursor:pointer}
+button:disabled{opacity:.5}
+form button{width:100%;margin-top:.6rem}
+#ticket{text-align:center;background:var(--card);border:3px dashed var(--red);border-radius:12px;padding:.6rem}
+.num{font-size:5rem;line-height:1.2;color:var(--red)}
+ol{list-style:none;padding:0}
+li{display:flex;gap:.8rem;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:.5rem .8rem}
+li b{color:var(--red)}
+li span{flex:1;overflow-wrap:anywhere}
+details{margin-top:2rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="pole"></div>
+<main>
+<h1>خد دورك</h1>
+<form id="book">
+<input id="name" aria-label="اسمك" placeholder="اكتب اسمك" maxlength="30" required>
+<button id="go">احجز دوري</button>
+</form>
+<div id="ticket" hidden><div>رقمك</div><div class="num" id="num"></div><div id="ahead"></div></div>
+<p id="msg" role="alert"></p>
+
+<section id="panel" hidden>
+<h2>الدور بالترتيب</h2>
+<ol id="list"></ol>
+<button id="out" type="button">خروج</button>
+</section>
+
+<details id="loginBox">
+<summary>دخول صاحب المحل</summary>
+<form id="login">
+<input id="email" type="email" placeholder="الإيميل" required>
+<input id="pass" type="password" placeholder="كلمة السر" required>
+<button>دخول</button>
+</form>
+</details>
+</main>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getDatabase,ref,set,update,onValue,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+// ===== حطي هنا بيانات مشروعك من Firebase =====
+const firebaseConfig = {
+  apiKey: "AIzaSyCb5eeh6slBEwVU1Qs7eCJHCzC5cJMuWi0",
+  authDomain: "ali-bob.firebaseapp.com",
+  databaseURL: "https://ali-bob-default-rtdb.firebaseio.com",
+  projectId: "ali-bob",
+  appId: "1:953764141313:web:a377fde5380290a5ece300"
+};
+// =============================================
+
+const app=initializeApp(firebaseConfig), db=getDatabase(app), auth=getAuth(app);
+const $=id=>document.getElementById(id);
+const day=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
+const KEY='ticket-'+day;
+let mine=Number(localStorage.getItem(KEY))||0, waiting=[], stop=null;
+
+function drawTicket(){
+  $('ticket').hidden=!mine;
+  $('book').hidden=!!mine;
+  if(!mine)return;
+  $('num').textContent=mine;
+  const before=waiting.filter(n=>n<mine).length;
+  if(!waiting.includes(mine)){
+    $('ahead').textContent='دورك خلص، نعيماً!';
+    localStorage.removeItem(KEY);
+    $('book').hidden=false;
+  }else $('ahead').textContent=before?'قدامك: '+before:'دورك دلوقتي';
+}
+
+onValue(ref(db,'waiting/'+day),snap=>{
+  waiting=Object.keys(snap.val()||{}).map(Number);
+  drawTicket();
+});
+
+$('book').onsubmit=async e=>{
+  e.preventDefault();
+  const name=$('name').value.trim();
+  if(!name)return;
+  $('go').disabled=true;$('msg').textContent='';
+  try{
+    const r=await runTransaction(ref(db,'counter/'+day),n=>(n||0)+1);
+    const n=r.snapshot.val();
+    await update(ref(db),{['names/'+day+'/'+n]:name,['waiting/'+day+'/'+n]:true});
+    mine=n;localStorage.setItem(KEY,n);$('name').value='';drawTicket();
+  }catch(err){$('msg').textContent='الحجز ما تمش. اتأكد من النت وجرب تاني.'}
+  $('go').disabled=false;
+};
+
+$('login').onsubmit=async e=>{
+  e.preventDefault();$('msg').textContent='';
+  try{await signInWithEmailAndPassword(auth,$('email').value,$('pass').value)}
+  catch(err){$('msg').textContent='الإيميل أو كلمة السر غلط.'}
+};
+$('out').onclick=()=>signOut(auth);
+
+onAuthStateChanged(auth,user=>{
+  if(stop){stop();stop=null}
+  $('panel').hidden=!user;$('loginBox').hidden=!!user;
+  $('list').replaceChildren();
+  if(!user)return;
+  stop=onValue(ref(db,'names/'+day),snap=>{
+    $('list').replaceChildren();
+    const data=snap.val()||{};
+    Object.keys(data).map(Number).sort((a,b)=>a-b).forEach(n=>{
+      if(!data[n])return;
+      const li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('span'),done=document.createElement('button');
+      b.textContent=n;s.textContent=data[n];done.textContent='خلص';
+      done.onclick=()=>update(ref(db),{['names/'+day+'/'+n]:null,['waiting/'+day+'/'+n]:null});
+      li.append(b,s,done);$('list').append(li);
+    });
+  });
+});
+</script>
+</body>
+</html>
